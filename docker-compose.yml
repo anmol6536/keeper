@@ -27,4 +27,4 @@ services:
       DATABASE_URL: ${CONTAINER_DATABASE_URL}
       VOYAGE_API_KEY: ${VOYAGE_API_KEY}
     ports:
-      - "8000:8000"
+      - "8420:8000"

@@ -13,7 +13,7 @@ from tools.types import (
     update_schema_impl,
 )
 
-mcp = FastMCP("keeper")
+mcp = FastMCP("keeper", host="0.0.0.0", port=8000)
 
 
 @mcp.tool()
