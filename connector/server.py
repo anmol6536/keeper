@@ -1,8 +1,12 @@
+import os
 from datetime import datetime
 
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.fastmcp import FastMCP
 
 import db
+from oauth.provider import KeeperOAuthProvider
+from oauth.routes import approve_get, approve_post
 from tools.entries import fetch_impl, get_by_id_impl, search_impl, write_impl
 from tools.queries import get_known_query_impl
 from tools.types import (
@@ -14,7 +18,34 @@ from tools.types import (
     update_schema_impl,
 )
 
-mcp = FastMCP("keeper", host="0.0.0.0", port=8000)
+_public_url = os.environ["KEEPER_PUBLIC_URL"]
+_oauth_provider = KeeperOAuthProvider(
+    approval_secret=os.environ["KEEPER_APPROVAL_SECRET"],
+    public_url=_public_url,
+)
+
+mcp = FastMCP(
+    "keeper",
+    host="0.0.0.0",
+    port=8000,
+    auth_server_provider=_oauth_provider,
+    auth=AuthSettings(
+        issuer_url=_public_url,
+        resource_server_url=_public_url,
+        client_registration_options=ClientRegistrationOptions(enabled=True),
+        revocation_options=RevocationOptions(enabled=True),
+    ),
+)
+
+
+@mcp.custom_route("/oauth/approve", methods=["GET"])
+async def _approve_get(request):
+    return await approve_get(_oauth_provider, request)
+
+
+@mcp.custom_route("/oauth/approve", methods=["POST"])
+async def _approve_post(request):
+    return await approve_post(_oauth_provider, request)
 
 
 @mcp.tool()
