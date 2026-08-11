@@ -5,3 +5,5 @@ __pycache__/
 .pytest_cache/
 connector/.venv/
 deploy/secrets/mcp_token.conf
+data/postgres/*
+.claude/worktrees/*
