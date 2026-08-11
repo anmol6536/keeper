@@ -28,7 +28,7 @@ CREATE TABLE entries (
     schema_version  INT NOT NULL,
     payload         JSONB NOT NULL,
     summary         TEXT,
-    embedding       VECTOR(768),
+    embedding       VECTOR(1024),
     confidence      NUMERIC(5,2),
     occurred_at     TIMESTAMPTZ NOT NULL,
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -72,3 +72,9 @@ INSERT INTO type_registry (type_name, description) VALUES
     ('decision', 'A decision made - work, personal, financial'),
     ('event', 'Something that happened - trip, milestone, appointment'),
     ('doc', 'Ingested document - PDF, report, any file-derived source');
+
+-- Every registered type starts with an empty v1 schema. Structure is
+-- discovered and reinforced over time (PLAN.md §2) — fields get added
+-- additively via update_schema as Claude actually uses them in conversation.
+INSERT INTO types (type_name, version, is_latest, fields)
+SELECT type_name, 1, TRUE, '{}'::jsonb FROM type_registry;
