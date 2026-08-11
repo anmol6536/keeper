@@ -59,6 +59,56 @@ def get_by_id_impl(conn, entry_id) -> dict | None:
     return _row_to_dict(row) if row else None
 
 
+def search_impl(
+    conn,
+    types: list[str] | None = None,
+    date_from=None,
+    date_to=None,
+    filters: dict | None = None,
+    query_text: str | None = None,
+    limit: int = 20,
+) -> list[dict]:
+    where = ["deleted_at IS NULL"]
+    params: list = []
+
+    if types:
+        where.append("type_name = ANY(%s)")
+        params.append(types)
+    if date_from is not None:
+        where.append("occurred_at >= %s")
+        params.append(date_from)
+    if date_to is not None:
+        where.append("occurred_at <= %s")
+        params.append(date_to)
+    if filters:
+        where.append("payload @> %s::jsonb")
+        params.append(Json(filters))
+
+    where_clause = " AND ".join(where)
+
+    if query_text:
+        embedding = embed_text(query_text)
+        params.append(embedding)  # for ORDER BY
+        params.append(limit)
+        sql = f"""
+            SELECT {', '.join(_ENTRY_COLUMNS)} FROM entries
+            WHERE {where_clause}
+            ORDER BY embedding <=> %s::vector
+            LIMIT %s
+        """
+    else:
+        params.append(limit)
+        sql = f"""
+            SELECT {', '.join(_ENTRY_COLUMNS)} FROM entries
+            WHERE {where_clause}
+            ORDER BY occurred_at DESC
+            LIMIT %s
+        """
+
+    cur = conn.execute(sql, params)
+    return [_row_to_dict(row) for row in cur.fetchall()]
+
+
 def fetch_impl(conn, types: list[str], date_from, date_to) -> list[dict]:
     cur = conn.execute(
         f"""
