@@ -37,7 +37,7 @@ CREATE TABLE entries (
 );
 CREATE INDEX idx_entries_type ON entries (type_name);
 CREATE INDEX idx_entries_occurred ON entries (occurred_at);
-CREATE INDEX idx_entries_embedding ON entries USING ivfflat (embedding vector_cosine_ops);
+CREATE INDEX idx_entries_embedding ON entries USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX idx_entries_payload ON entries USING gin (payload);
 
 -- Predictions, cross-checked later
