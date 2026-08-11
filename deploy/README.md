@@ -16,17 +16,18 @@ Anmol's site, in front of nginx for TLS termination, gated by a bearer token.
    `/etc/letsencrypt/live/assistant.anmol-gorakshakar.com/` — the path `deploy/nginx.conf`
    already expects.
 
-3. **Seed the bearer token:**
+3. **Set the approval secret and public URL:**
    ```bash
-   sudo mkdir -p /etc/nginx/secrets
-   openssl rand -hex 32   # copy the output
-   sudo cp deploy/secrets/mcp_token.conf.example /etc/nginx/secrets/mcp_token.conf
-   sudo $EDITOR /etc/nginx/secrets/mcp_token.conf   # paste the token after "Bearer "
-   sudo chmod 600 /etc/nginx/secrets/mcp_token.conf
+   openssl rand -hex 32   # copy the output — this becomes KEEPER_APPROVAL_SECRET
    ```
-   Keep the raw token value somewhere safe — you'll paste it into Claude's connector
-   settings as the bearer token when registering the connector (never typed in chat,
-   never in the URL — per PLAN.md §6).
+   Add to `.env` on the VM (alongside the existing `POSTGRES_PASSWORD`/`VOYAGE_API_KEY` values):
+   ```
+   KEEPER_APPROVAL_SECRET=<paste the generated value>
+   KEEPER_PUBLIC_URL=https://assistant.anmol-gorakshakar.com
+   ```
+   You'll be asked for this secret once, in your browser, the first time Claude tries to connect
+   — not on every request. Keep it somewhere safe; you'll need it again if you ever need to
+   re-approve a client (e.g. after revoking one, or connecting a new device).
 
 4. **Install the nginx config:**
    ```bash
@@ -48,14 +49,16 @@ Point Claude's connector settings at:
 ```
 https://assistant.anmol-gorakshakar.com/mcp
 ```
-with the bearer token generated in step 3. Requests without a matching
-`Authorization: Bearer <token>` header get a `401` before ever reaching the connector.
+No token to paste anywhere in Claude's settings — just the URL. When Claude first tries to use
+the connector, it will open a browser tab asking you to approve access; enter the
+`KEEPER_APPROVAL_SECRET` value there once. Claude then holds an OAuth token it refreshes
+automatically going forward.
 
 ## Rotating the token
 
-Edit `/etc/nginx/secrets/mcp_token.conf` with the new value, `nginx -t`, then
-`systemctl reload nginx` — no connector restart needed. Update the token in Claude's
-connector settings to match.
+Update `KEEPER_APPROVAL_SECRET` in `.env`, restart the connector (`docker compose up -d --build
+connector`), and re-approve next time Claude connects — no nginx reload involved anymore (that
+whole mechanism moved into the connector).
 
 ## Notes
 
