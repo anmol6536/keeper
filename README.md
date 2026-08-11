@@ -44,7 +44,7 @@ to power near-identical-query embedding reuse.
 In Claude's connector settings, add a new remote MCP connector pointing at:
 
 ```
-http://<this-machine's-local-IP>:8420/mcp
+http://<this-machine's-local-IP>:8888/mcp
 ```
 
 No auth token in v0 (local network only, per PLAN.md §6 — bearer-token auth arrives in v1 when
