@@ -163,28 +163,74 @@ def test_search_reuses_cached_embedding_skips_voyage_call(cleanup_entries):
     # under the mock, and reset_mock() right after priming the cache so the
     # final assert_not_called() still verifies specifically that search_impl's
     # cache hit skipped embed_text.
+    #
+    # NOTE: the default similarity threshold was raised to 0.95 (near-identical
+    # typo/whitespace-tolerant matching, not loose semantic matching), so the
+    # "similar" query below now differs from the primed one only by trailing
+    # whitespace/casing rather than a word swap — a word swap like
+    # "recently"/"lately" no longer clears the stricter bar.
+    suffix = uuid.uuid4().hex[:8]
+    primed_text = f"how far did I cycle recently {suffix}"
+    similar_text = f"how far did I cycle recently {suffix} "  # trailing space only
+    with get_connection() as conn:
+        try:
+            with patch("tools.entries.embed_text") as mock_embed:
+                mock_embed.return_value = [0.42] * 1024
+
+                entry = write_impl(
+                    conn, "note", {"text": "long distance cycling session today"},
+                    "long distance cycling session today", 95, datetime.now(timezone.utc),
+                )
+                cleanup_entries.append(entry["id"])
+
+                # Prime the cache with a query close to (but not identical to) the one
+                # search_impl will be asked.
+                from tools.queries import record_query_impl
+                record_query_impl(conn, primed_text, [0.42] * 1024)
+
+                mock_embed.reset_mock()
+
+                # Second, near-identical query: should hit the cache and NOT call embed_text.
+                results = search_impl(conn, types=["note"], query_text=similar_text)
+
+                mock_embed.assert_not_called()
+        finally:
+            conn.execute(
+                "DELETE FROM queries WHERE query_text = ANY(%s)", ([primed_text, similar_text],)
+            )
+            conn.commit()
+
+    assert isinstance(results, list)  # cache hit still returns a valid (possibly empty) result set
+
+
+def test_search_with_new_query_text_records_it_for_future_reuse(cleanup_entries):
+    # NOTE: same VOYAGE_API_KEY-absent adaptation as
+    # test_search_reuses_cached_embedding_skips_voyage_call above — write_impl
+    # (which embeds `summary`) is run inside the `embed_text` patch too, with
+    # a reset_mock() before the assertion so it only checks search_impl's call.
     with get_connection() as conn:
         with patch("tools.entries.embed_text") as mock_embed:
-            mock_embed.return_value = [0.42] * 1024
+            mock_embed.return_value = [0.77] * 1024
 
             entry = write_impl(
-                conn, "note", {"text": "long distance cycling session today"},
-                "long distance cycling session today", 95, datetime.now(timezone.utc),
+                conn, "note", {"text": "a completely unrelated topic entirely"},
+                "a completely unrelated topic entirely", 95, datetime.now(timezone.utc),
             )
             cleanup_entries.append(entry["id"])
 
-            # Prime the cache with a query close to (but not identical to) the one
-            # search_impl will be asked.
-            from tools.queries import record_query_impl
-            primed_text = "how far did I cycle recently"
-            record_query_impl(conn, primed_text, [0.42] * 1024)
-
             mock_embed.reset_mock()
+            novel_text = f"a never-before-asked question {uuid.uuid4().hex[:8]}"
+            search_impl(conn, types=["note"], query_text=novel_text)
 
-            # Second, similar query: should hit the cache and NOT call embed_text.
-            similar_text = "how far did I cycle lately"
-            results = search_impl(conn, types=["note"], query_text=similar_text)
+            mock_embed.assert_called_once_with(novel_text)
 
-            mock_embed.assert_not_called()
+        cur = conn.execute(
+            "SELECT use_count FROM queries WHERE query_text = %s", (novel_text,)
+        )
+        row = cur.fetchone()
 
-    assert isinstance(results, list)  # cache hit still returns a valid (possibly empty) result set
+        conn.execute("DELETE FROM queries WHERE query_text = %s", (novel_text,))
+        conn.commit()
+
+    assert row is not None
+    assert row[0] == 1
