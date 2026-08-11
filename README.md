@@ -1,0 +1,42 @@
+# keeper
+
+Personal data store — see `PLAN.md` for the full spec and
+`docs/superpowers/specs/2026-08-11-v0-connector-design.md` for implementation decisions.
+
+## Run locally
+
+1. `cp .env.example .env` and fill in:
+   - `POSTGRES_PASSWORD` (also updates the `DATABASE_URL` host-side reference)
+   - `VOYAGE_API_KEY` (from voyageai.com)
+
+   **Note on database URLs:** This project uses two database environment variables:
+   - `DATABASE_URL` — used for host-side tools (pytest, CLI scripts run outside Docker) — points to `localhost:5455` (the host's remapped Postgres port)
+   - `CONTAINER_DATABASE_URL` — injected into the `connector` container's environment — uses Docker-internal service-name resolution (`db:5432`, the container-internal port)
+
+2. `mkdir -p data/postgres`
+3. `docker compose up -d --build`
+4. Confirm both services are healthy: `docker compose ps`
+
+Postgres data and init SQL live under `./data` in this repo — no Docker volume hunting required.
+
+## Register as a Claude MCP connector
+
+In Claude's connector settings, add a new remote MCP connector pointing at:
+
+```
+http://<this-machine's-local-IP>:8420/mcp
+```
+
+No auth token in v0 (local network only, per PLAN.md §6 — bearer-token auth arrives in v1 when
+this moves to a public VM).
+
+## Run tests
+
+```bash
+cd connector && python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+cd ..
+pytest connector/tests -v
+```
+
+Tests run against the real `db` container (`docker compose up -d db`), not a mock — they create
+and clean up their own throwaway rows.
