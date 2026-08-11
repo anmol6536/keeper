@@ -84,6 +84,21 @@ of `pytest` smoke tests for the DB layer (insert/fetch round-trip against the sc
 adding early so schema bugs surface before being debugged live in a conversation — not a full
 coverage requirement.
 
+## Addendum (2026-08-11, during Task 5 implementation)
+
+- **Embedding dimension corrected: 768 → 1024.** Voyage AI's `voyage-4-lite` only accepts
+  `output_dimension` in `{256, 512, 1024, 2048}` — 768 (this doc's original target) isn't a valid
+  value and was discovered live during Task 5's test run. `entries.embedding` is `VECTOR(1024)`;
+  `embeddings.py` passes `output_dimension=1024`. User confirmed 1024 as the right balance of
+  quality vs. storage/index cost for this project's volume.
+- **Seed data gap fixed: every registered type now gets an empty v1 schema.** PLAN.md §3's seed
+  data populates `type_registry` (9 types) but never seeded matching rows in `types` (the
+  versioned-schema table), so `write()` would have failed for every seeded type until `add_type`
+  was called — but `add_type` is documented as being for brand-new types, not the 9 pre-registered
+  ones. Fixed by seeding each of the 9 types with `fields: {}` as v1, consistent with the project's
+  "structure discovered over time" design (PLAN.md §2) — fields accumulate additively via
+  `update_schema` as they're actually used in conversation.
+
 ## Out of Scope (carried from PLAN.md §9)
 
 Shorthand/templates, multi-client support, OAuth/SSO, automatic backfill parsing — none of these
