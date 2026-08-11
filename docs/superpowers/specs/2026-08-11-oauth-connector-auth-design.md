@@ -147,6 +147,40 @@ secret rejected, correct secret accepted). The full browser-redirect OAuth dance
 inherently interactive and gets verified manually once, live, the same way the MCP handshake was
 verified earlier in this project — not something a unit test can drive.
 
+## Known Risk (accepted for v1, 2026-08-11)
+
+**The `/oauth/approve` page is phishable, and this is a real gap, not a theoretical one.**
+`/register` must stay open (Claude's client self-registers with no prior configuration — that's
+the whole point of using DCR), so anyone can register a client pointing `redirect_uris` at their
+own server. `/oauth/approve` currently renders whatever `client_id`/`redirect_uri` values are in
+the request's query string/form data verbatim, without looking up the real client record or
+validating the submitted `redirect_uri` against what that client actually registered. Concretely:
+
+1. An attacker self-registers a client via `/register`, pointing `redirect_uri` at their own
+   server, and sets their own `code_challenge` (so they hold the matching `code_verifier`).
+2. They send the resource owner (you) a crafted link to `/oauth/approve?client_id=...` for that
+   client. The page gives no signal distinguishing this from a legitimate approval prompt.
+3. If you enter the real `KEEPER_APPROVAL_SECRET` believing it's a normal approval, a valid
+   authorization code is minted and redirected straight to the attacker's server.
+4. The attacker exchanges that code via the standard `/token` endpoint for a full,
+   non-expiring, non-rotated access+refresh token pair — complete access to the keeper data.
+
+**Decision:** accepted as-is for v1. Single-user personal tool, domain not publicly advertised,
+low realistic exposure window. Two credible mitigations were scoped but deferred, either of which
+would substantially close this gap if this project's threat model ever changes (more public
+exposure, longer-lived deployment, lower trust in personal vigilance):
+- **Minimal:** have the approve page look up the real client record (`get_client`) and display
+  its actual registered `redirect_uri`/name instead of trusting query-string-supplied values, and
+  reject if the submitted `redirect_uri` isn't one the client actually registered.
+- **Stronger:** separate "prove it's you" (a `/oauth/login` page with zero request-specific
+  content, sets a session cookie) from "approve this request" (a one-click consent screen showing
+  real DB-sourced client info, no secret re-entry) — the standard pattern real OAuth providers use
+  specifically to prevent a shared secret and attacker-controlled content ever appearing on the
+  same page together.
+
+Revisit this section before this connector is ever exposed more broadly than "URL known only to
+one person."
+
 ## Out of Scope
 
 - Multi-user support, per-scope granular permissions (single trusted client, one implicit scope).
