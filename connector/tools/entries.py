@@ -1,8 +1,12 @@
+import logging
+
 from psycopg.types.json import Json
 
 from embeddings import embed_text
 from tools.queries import _find_similar_query, record_query_impl
 from tools.types import get_schema_impl
+
+logger = logging.getLogger(__name__)
 
 _ENTRY_COLUMNS = (
     "id", "type_name", "schema_version", "payload", "summary",
@@ -98,9 +102,16 @@ def search_impl(
     where_clause = " AND ".join(where)
 
     if query_text:
-        cached = _find_similar_query(conn, query_text)
+        cached = None
+        try:
+            cached = _find_similar_query(conn, query_text)
+        except Exception:
+            logger.warning("Query cache lookup failed; falling back to fresh embedding", exc_info=True)
         embedding = cached["embedding"] if cached is not None else embed_text(query_text)
-        record_query_impl(conn, query_text, embedding)
+        try:
+            record_query_impl(conn, query_text, embedding)
+        except Exception:
+            logger.warning("Failed to record query in cache", exc_info=True)
         semantic_where_clause = where_clause + " AND embedding IS NOT NULL"
         params.append(embedding)  # for ORDER BY
         params.append(limit)
