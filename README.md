@@ -47,8 +47,12 @@ In Claude's connector settings, add a new remote MCP connector pointing at:
 http://<this-machine's-local-IP>:8888/mcp
 ```
 
-No auth token in v0 (local network only, per PLAN.md §6 — bearer-token auth arrives in v1 when
-this moves to a public VM).
+No token to paste into Claude's settings — the connector implements OAuth 2.1 itself (see
+`docs/superpowers/specs/2026-08-11-oauth-connector-auth-design.md`). The first time Claude
+connects, it opens a browser tab asking you to approve access with the `KEEPER_APPROVAL_SECRET`
+value from your `.env`. This requires `KEEPER_PUBLIC_URL` to be set to a real, externally
+reachable HTTPS URL — a purely local setup (no public domain) cannot complete the OAuth
+handshake, since Claude's client needs to reach `/authorize`/`/token` directly.
 
 ## Run tests
 
