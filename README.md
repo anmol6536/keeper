@@ -25,6 +25,20 @@ Personal data store — see `PLAN.md` for the full spec and
 
 Postgres data and init SQL live under `./data` in this repo — no Docker volume hunting required.
 
+## Applying schema migrations
+
+New files added to `data/init/` (like `002_queries.sql`) only run automatically the
+first time a Postgres data directory is created — they will NOT run against an
+already-initialized database. To apply a new migration file to an existing setup:
+
+```bash
+docker compose exec -T db psql -U keeper -d keeper < data/init/00N_migration_name.sql
+```
+
+Note: every `query_text` passed to the `search()` MCP tool is logged (inserted or
+upserted) to the `queries` table added by `002_queries.sql`, for audit purposes and
+to power near-identical-query embedding reuse.
+
 ## Register as a Claude MCP connector
 
 In Claude's connector settings, add a new remote MCP connector pointing at:
