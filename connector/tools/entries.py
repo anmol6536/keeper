@@ -11,16 +11,25 @@ _ENTRY_COLUMNS = (
 
 def _row_to_dict(row) -> dict:
     d = dict(zip(_ENTRY_COLUMNS, row))
-    if d["embedding"] is not None:
-        # The installed pgvector-python version returns its own Vector
-        # wrapper (not a plain list or numpy array) for VECTOR columns;
-        # list(vector) is not iterable on that type, so use its to_list().
-        embedding = d["embedding"]
-        d["embedding"] = embedding.to_list() if hasattr(embedding, "to_list") else list(embedding)
+    # Embedding vectors (1024 floats each) are read from the DB for internal
+    # use (e.g. confirming a write set them) but must never be shipped back
+    # in an MCP response — they'd blow the context window at any real limit.
+    d.pop("embedding", None)
+    if d.get("confidence") is not None:
+        # NUMERIC(5,2) columns come back from psycopg as Decimal, which
+        # tends to serialize as a string rather than a JSON number.
+        d["confidence"] = float(d["confidence"])
     return d
 
 
 def write_impl(conn, type_name, payload, summary, confidence, occurred_at, entry_id=None) -> dict:
+    """Insert a new entry, or update an existing one in place when entry_id is given.
+
+    Note: occurred_at cannot be changed via a correction (entry_id set) — it is
+    always written using the value passed on the initial insert. This is a
+    deliberate decision, not an oversight: corrections are for fixing payload/
+    summary/confidence, not for rewriting when something happened.
+    """
     schema = get_schema_impl(conn, type_name)
     embedding = embed_text(summary) if summary else None
 
@@ -38,11 +47,12 @@ def write_impl(conn, type_name, payload, summary, confidence, occurred_at, entry
         cur = conn.execute(
             f"""
             UPDATE entries
-            SET payload = %s, summary = %s, embedding = %s, confidence = %s, updated_at = now()
-            WHERE id = %s
+            SET payload = %s, summary = %s, embedding = %s, confidence = %s,
+                schema_version = %s, updated_at = now()
+            WHERE id = %s AND type_name = %s AND deleted_at IS NULL
             RETURNING {", ".join(_ENTRY_COLUMNS)}
             """,
-            (Json(payload), summary, embedding, confidence, entry_id),
+            (Json(payload), summary, embedding, confidence, schema["version"], entry_id, type_name),
         )
     row = cur.fetchone()
     if row is None:
@@ -88,11 +98,12 @@ def search_impl(
 
     if query_text:
         embedding = embed_text(query_text)
+        semantic_where_clause = where_clause + " AND embedding IS NOT NULL"
         params.append(embedding)  # for ORDER BY
         params.append(limit)
         sql = f"""
             SELECT {', '.join(_ENTRY_COLUMNS)} FROM entries
-            WHERE {where_clause}
+            WHERE {semantic_where_clause}
             ORDER BY embedding <=> %s::vector
             LIMIT %s
         """
@@ -109,7 +120,7 @@ def search_impl(
     return [_row_to_dict(row) for row in cur.fetchall()]
 
 
-def fetch_impl(conn, types: list[str], date_from, date_to) -> list[dict]:
+def fetch_impl(conn, types: list[str], date_from, date_to, limit: int = 20) -> list[dict]:
     cur = conn.execute(
         f"""
         SELECT {', '.join(_ENTRY_COLUMNS)} FROM entries
@@ -117,7 +128,8 @@ def fetch_impl(conn, types: list[str], date_from, date_to) -> list[dict]:
           AND occurred_at BETWEEN %s AND %s
           AND deleted_at IS NULL
         ORDER BY occurred_at DESC
+        LIMIT %s
         """,
-        (types, date_from, date_to),
+        (types, date_from, date_to, limit),
     )
     return [_row_to_dict(row) for row in cur.fetchall()]

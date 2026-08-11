@@ -33,12 +33,21 @@ def test_write_inserts_new_entry(cleanup_entries):
     assert fetched["type_name"] == "note"
     assert fetched["payload"] == {"text": "felt great today"}
     assert fetched["confidence"] == 95
-    assert fetched["embedding"] is not None
-    assert len(fetched["embedding"]) == 1024
+    assert "embedding" not in fetched
+
+    with get_connection() as conn:
+        cur = conn.execute(
+            "SELECT vector_dims(embedding) FROM entries WHERE id = %s", (result["id"],)
+        )
+        dims = cur.fetchone()[0]
+    assert dims == 1024
 
 
 def test_write_with_entry_id_updates_in_place(cleanup_entries):
-    occurred = datetime.now(timezone.utc)
+    original_occurred = datetime.now(timezone.utc) - timedelta(days=3)
+    # write_impl requires occurred_at positionally on every call; pass a
+    # deliberately wrong value on the correction to prove it's ignored.
+    wrong_occurred = datetime.now(timezone.utc)
     with get_connection() as conn:
         first = write_impl(
             conn,
@@ -46,7 +55,7 @@ def test_write_with_entry_id_updates_in_place(cleanup_entries):
             payload={"text": "tired"},
             summary="tired",
             confidence=90,
-            occurred_at=occurred,
+            occurred_at=original_occurred,
         )
         cleanup_entries.append(first["id"])
 
@@ -56,7 +65,7 @@ def test_write_with_entry_id_updates_in_place(cleanup_entries):
             payload={"text": "tired, corrected: actually energized"},
             summary="energized",
             confidence=95,
-            occurred_at=occurred,
+            occurred_at=wrong_occurred,
             entry_id=first["id"],
         )
 
@@ -66,7 +75,11 @@ def test_write_with_entry_id_updates_in_place(cleanup_entries):
 
     assert count == 1  # updated in place, not duplicated
     assert fetched["payload"]["text"] == "tired, corrected: actually energized"
-    assert fetched["occurred_at"] == occurred.replace(microsecond=fetched["occurred_at"].microsecond)
+    # occurred_at must be immutable via correction: still the ORIGINAL value,
+    # not the wrong one passed on the correction call.
+    assert fetched["occurred_at"] == original_occurred.replace(
+        microsecond=fetched["occurred_at"].microsecond
+    )
 
 
 def test_get_by_id_returns_none_for_missing():
