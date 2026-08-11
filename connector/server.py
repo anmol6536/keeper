@@ -1,0 +1,103 @@
+from datetime import datetime
+
+from mcp.server.fastmcp import FastMCP
+
+import db
+from tools.entries import fetch_impl, get_by_id_impl, search_impl, write_impl
+from tools.types import (
+    add_type_impl,
+    get_all_schemas_impl,
+    get_keys_impl,
+    get_schema_impl,
+    list_types_impl,
+    update_schema_impl,
+)
+
+mcp = FastMCP("keeper")
+
+
+@mcp.tool()
+def list_types() -> list[dict]:
+    """List every registered type and its latest schema version."""
+    with db.get_connection() as conn:
+        return list_types_impl(conn)
+
+
+@mcp.tool()
+def add_type(type_name: str, description: str, initial_fields: dict) -> dict:
+    """Register a brand-new type (creates schema v1)."""
+    with db.get_connection() as conn:
+        return add_type_impl(conn, type_name, description, initial_fields)
+
+
+@mcp.tool()
+def get_schema(type_name: str, version: str = "latest") -> dict:
+    """Field definitions for a type/version."""
+    with db.get_connection() as conn:
+        return get_schema_impl(conn, type_name, version)
+
+
+@mcp.tool()
+def get_all_schemas(type_name: str) -> list[dict]:
+    """Every schema version ever created for a type, for interpreting old entries."""
+    with db.get_connection() as conn:
+        return get_all_schemas_impl(conn, type_name)
+
+
+@mcp.tool()
+def update_schema(type_name: str, new_fields: dict) -> dict:
+    """Additively add fields to a type's schema, bumping its version."""
+    with db.get_connection() as conn:
+        return update_schema_impl(conn, type_name, new_fields)
+
+
+@mcp.tool()
+def get_keys(type_name: str) -> list[str]:
+    """Every field name ever used under a type, across all schema versions."""
+    with db.get_connection() as conn:
+        return get_keys_impl(conn, type_name)
+
+
+@mcp.tool()
+def write(
+    type_name: str,
+    payload: dict,
+    summary: str,
+    confidence: float,
+    occurred_at: datetime,
+    entry_id: str | None = None,
+) -> dict:
+    """Insert a new entry, or update an existing one in place if entry_id is given."""
+    with db.get_connection() as conn:
+        return write_impl(conn, type_name, payload, summary, confidence, occurred_at, entry_id)
+
+
+@mcp.tool()
+def fetch(types: list[str], date_from: datetime, date_to: datetime) -> list[dict]:
+    """Raw entries for given types + date range."""
+    with db.get_connection() as conn:
+        return fetch_impl(conn, types, date_from, date_to)
+
+
+@mcp.tool()
+def search(
+    types: list[str] | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    filters: dict | None = None,
+    query_text: str | None = None,
+) -> list[dict]:
+    """Structured filter + optional semantic similarity search."""
+    with db.get_connection() as conn:
+        return search_impl(conn, types, date_from, date_to, filters, query_text)
+
+
+@mcp.tool()
+def get_by_id(entry_id: str) -> dict | None:
+    """Fetch a specific entry by id."""
+    with db.get_connection() as conn:
+        return get_by_id_impl(conn, entry_id)
+
+
+if __name__ == "__main__":
+    mcp.run(transport="streamable-http")
