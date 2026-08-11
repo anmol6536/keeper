@@ -1,7 +1,8 @@
-# Deploy — v1 (VM, TLS, bearer auth)
+# Deploy — v1 (VM, TLS, OAuth)
 
 Per `PLAN.md` §6: move the connector from local-only plain HTTP to the VM already hosting
-Anmol's site, in front of nginx for TLS termination, gated by a bearer token.
+Anmol's site, in front of nginx for TLS termination, gated by the connector's own OAuth 2.1
+approval flow.
 
 ## One-time setup on the VM
 
@@ -41,7 +42,8 @@ Anmol's site, in front of nginx for TLS termination, gated by a bearer token.
 5. **Bring up the connector on the VM** the same way as local dev — `docker compose up -d`
    from the project root (see main `README.md`). It stays bound to `127.0.0.1:8888`;
    nginx is the only thing that talks to it directly, and only over `localhost`, so it's
-   never exposed to the internet without going through the bearer-token check first.
+   never exposed to the internet without going through the connector's own OAuth
+   authorization + human approval flow first.
 
 ## Registering the connector in Claude
 
@@ -62,9 +64,9 @@ whole mechanism moved into the connector).
 
 ## Notes
 
-- The token is checked entirely at the nginx layer via a plain string comparison
-  against the `Authorization` header — no per-token hashing/revocation (the `tokens`
-  table in the schema is unused by this scheme). Fine for a single-user v1; would need
-  real per-token storage (the `tokens` table exists for this) if this ever became
-  multi-user.
-- `deploy/secrets/mcp_token.conf` is gitignored — never commit the real token.
+- Auth is now handled entirely by the connector's own OAuth 2.1 provider (see
+  `docs/superpowers/specs/2026-08-11-oauth-connector-auth-design.md`) — nginx only does TLS
+  termination and reverse-proxying, no auth logic of its own. Access/refresh tokens are stored
+  and validated by the connector against Postgres (`oauth_access_tokens`/`oauth_refresh_tokens`),
+  not checked as a plain string at the nginx layer.
+- `KEEPER_APPROVAL_SECRET` is gitignored via `.env` — never commit the real secret.

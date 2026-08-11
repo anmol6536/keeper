@@ -162,21 +162,30 @@ validating the submitted `redirect_uri` against what that client actually regist
    client. The page gives no signal distinguishing this from a legitimate approval prompt.
 3. If you enter the real `KEEPER_APPROVAL_SECRET` believing it's a normal approval, a valid
    authorization code is minted and redirected straight to the attacker's server.
-4. The attacker exchanges that code via the standard `/token` endpoint for a full,
-   non-expiring, non-rotated access+refresh token pair — complete access to the keeper data.
+4. The attacker exchanges that code via the standard `/token` endpoint for a refresh token
+   that's non-expiring and non-rotated (the access token itself expires in 1 hour, but the
+   refresh token lets the attacker keep minting fresh ones indefinitely) — complete access to
+   the keeper data.
 
 **Decision:** accepted as-is for v1. Single-user personal tool, domain not publicly advertised,
-low realistic exposure window. Two credible mitigations were scoped but deferred, either of which
-would substantially close this gap if this project's threat model ever changes (more public
-exposure, longer-lived deployment, lower trust in personal vigilance):
-- **Minimal:** have the approve page look up the real client record (`get_client`) and display
-  its actual registered `redirect_uri`/name instead of trusting query-string-supplied values, and
-  reject if the submitted `redirect_uri` isn't one the client actually registered.
-- **Stronger:** separate "prove it's you" (a `/oauth/login` page with zero request-specific
+low realistic exposure window. Mitigations were scoped but deferred; only one of them actually
+closes the gap — the others help but don't:
+- **Display hardening (helps a vigilant human, does NOT close the gap):** have the approve page
+  look up the real client record (`get_client`) and display its actual registered
+  `redirect_uri`/name instead of trusting query-string-supplied values. This does not stop the
+  attack described above — an attacker's own legitimately-registered client passes this check
+  trivially, since it IS their registered redirect_uri. It only gives a careful human a better
+  chance of noticing an unfamiliar client name or destination domain before typing the secret.
+- **Actual closing fix — client allowlisting:** maintain an allowlist of approved `client_id`s or
+  redirect-URI hosts (e.g. only Claude's own known client identity/domains), and reject
+  `/authorize`/`/oauth/approve` for anything not on it. This directly closes the gap, since it
+  prevents an attacker's self-registered client from ever reaching the approve page at all,
+  regardless of how convincing the phishing link looks.
+- **Stronger still:** separate "prove it's you" (a `/oauth/login` page with zero request-specific
   content, sets a session cookie) from "approve this request" (a one-click consent screen showing
   real DB-sourced client info, no secret re-entry) — the standard pattern real OAuth providers use
-  specifically to prevent a shared secret and attacker-controlled content ever appearing on the
-  same page together.
+  to prevent a shared secret and attacker-controlled content ever appearing on the same page
+  together. Best combined with allowlisting above, not a substitute for it.
 
 Revisit this section before this connector is ever exposed more broadly than "URL known only to
 one person."
