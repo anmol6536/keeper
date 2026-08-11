@@ -1,6 +1,7 @@
 from psycopg.types.json import Json
 
 from embeddings import embed_text
+from tools.queries import _find_similar_query, record_query_impl
 from tools.types import get_schema_impl
 
 _ENTRY_COLUMNS = (
@@ -97,7 +98,9 @@ def search_impl(
     where_clause = " AND ".join(where)
 
     if query_text:
-        embedding = embed_text(query_text)
+        cached = _find_similar_query(conn, query_text)
+        embedding = cached["embedding"] if cached is not None else embed_text(query_text)
+        record_query_impl(conn, query_text, embedding)
         semantic_where_clause = where_clause + " AND embedding IS NOT NULL"
         params.append(embedding)  # for ORDER BY
         params.append(limit)

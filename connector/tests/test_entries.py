@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 import pytest
 
@@ -149,3 +150,41 @@ def test_search_semantic_ranks_by_similarity(cleanup_entries):
     assert relevant["id"] in result_ids
     # semantic ranking: the relevant entry should rank above the unrelated one
     assert result_ids.index(relevant["id"]) < result_ids.index(unrelated["id"])
+
+
+def test_search_reuses_cached_embedding_skips_voyage_call(cleanup_entries):
+    # NOTE: deviates from the task-3 brief's verbatim test body. The brief has
+    # write_impl (which embeds `summary` via a real embed_text call) run
+    # BEFORE entering the `patch` block. In this environment VOYAGE_API_KEY is
+    # blank (pending key rotation), so that unmocked call raises
+    # voyageai.error.AuthenticationError before the test ever reaches the
+    # cache-hit assertion — defeating the stated purpose of this test working
+    # without a real API key. Fix: run the entire body (including write_impl)
+    # under the mock, and reset_mock() right after priming the cache so the
+    # final assert_not_called() still verifies specifically that search_impl's
+    # cache hit skipped embed_text.
+    with get_connection() as conn:
+        with patch("tools.entries.embed_text") as mock_embed:
+            mock_embed.return_value = [0.42] * 1024
+
+            entry = write_impl(
+                conn, "note", {"text": "long distance cycling session today"},
+                "long distance cycling session today", 95, datetime.now(timezone.utc),
+            )
+            cleanup_entries.append(entry["id"])
+
+            # Prime the cache with a query close to (but not identical to) the one
+            # search_impl will be asked.
+            from tools.queries import record_query_impl
+            primed_text = "how far did I cycle recently"
+            record_query_impl(conn, primed_text, [0.42] * 1024)
+
+            mock_embed.reset_mock()
+
+            # Second, similar query: should hit the cache and NOT call embed_text.
+            similar_text = "how far did I cycle lately"
+            results = search_impl(conn, types=["note"], query_text=similar_text)
+
+            mock_embed.assert_not_called()
+
+    assert isinstance(results, list)  # cache hit still returns a valid (possibly empty) result set
