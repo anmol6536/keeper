@@ -6,12 +6,18 @@ Personal data store — see `PLAN.md` for the full spec and
 ## Run locally
 
 1. `cp .env.example .env` and fill in:
-   - `POSTGRES_PASSWORD` (also updates the `DATABASE_URL` host-side reference)
+   - `POSTGRES_PASSWORD`
    - `VOYAGE_API_KEY` (from voyageai.com)
 
-   **Note on database URLs:** This project uses two database environment variables:
+   **Note on database URLs:** This project uses two database environment variables, each with
+   its own embedded copy of the password:
    - `DATABASE_URL` — used for host-side tools (pytest, CLI scripts run outside Docker) — points to `localhost:5455` (the host's remapped Postgres port)
    - `CONTAINER_DATABASE_URL` — injected into the `connector` container's environment — uses Docker-internal service-name resolution (`db:5432`, the container-internal port)
+
+   **Important:** when you set `POSTGRES_PASSWORD`, you must also update the password embedded
+   in the URL of **both** `DATABASE_URL` and `CONTAINER_DATABASE_URL` to match. If you only
+   update `DATABASE_URL`, the `connector` container will fail to authenticate against Postgres
+   and crash-loop (`restart: unless-stopped`).
 
 2. `mkdir -p data/postgres`
 3. `docker compose up -d --build`
