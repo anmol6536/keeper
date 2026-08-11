@@ -4,6 +4,7 @@ from mcp.server.fastmcp import FastMCP
 
 import db
 from tools.entries import fetch_impl, get_by_id_impl, search_impl, write_impl
+from tools.queries import get_known_query_impl
 from tools.types import (
     add_type_impl,
     get_all_schemas_impl,
@@ -97,6 +98,20 @@ def get_by_id(entry_id: str) -> dict | None:
     """Fetch a specific entry by id."""
     with db.get_connection() as conn:
         return get_by_id_impl(conn, entry_id)
+
+
+@mcp.tool()
+def get_known_query(query_text: str) -> dict | None:
+    """Check whether a similar query was already asked before, without running a search.
+
+    Returns the matched query's text, how many times it's been asked, and when it
+    was last used — or None if nothing close enough exists yet. search() already
+    does this check internally and reuses the embedding automatically; this tool
+    is for explicitly probing the cache first, e.g. to decide whether to just
+    re-run a search with different filters against an already-known semantic intent.
+    """
+    with db.get_connection() as conn:
+        return get_known_query_impl(conn, query_text)
 
 
 if __name__ == "__main__":
