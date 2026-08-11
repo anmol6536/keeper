@@ -60,22 +60,37 @@ class KeeperOAuthProvider:
                 "code_challenge": params.code_challenge,
                 "state": params.state or "",
                 "scope": " ".join(params.scopes or []),
+                "explicit": "1" if params.redirect_uri_provided_explicitly else "0",
             }
         )
         return f"{self._public_url}/oauth/approve?{query}"
 
     async def mint_authorization_code(
-        self, client_id: str, code_challenge: str, redirect_uri: str, scopes: list[str]
+        self,
+        client_id: str,
+        code_challenge: str,
+        redirect_uri: str,
+        scopes: list[str],
+        redirect_uri_provided_explicitly: bool = True,
     ) -> str:
         code = secrets.token_urlsafe(32)
         with get_connection() as conn:
             conn.execute(
                 """
                 INSERT INTO oauth_authorization_codes
-                    (code, client_id, code_challenge, redirect_uri, scopes, expires_at)
-                VALUES (%s, %s, %s, %s, %s, now() + %s * interval '1 second')
+                    (code, client_id, code_challenge, redirect_uri, scopes, expires_at,
+                     redirect_uri_provided_explicitly)
+                VALUES (%s, %s, %s, %s, %s, now() + %s * interval '1 second', %s)
                 """,
-                (code, client_id, code_challenge, redirect_uri, Json(scopes), _CODE_TTL_SECONDS),
+                (
+                    code,
+                    client_id,
+                    code_challenge,
+                    redirect_uri,
+                    Json(scopes),
+                    _CODE_TTL_SECONDS,
+                    redirect_uri_provided_explicitly,
+                ),
             )
         return code
 
@@ -86,7 +101,7 @@ class KeeperOAuthProvider:
             cur = conn.execute(
                 """
                 SELECT code, client_id, code_challenge, redirect_uri, scopes,
-                       extract(epoch from expires_at)
+                       extract(epoch from expires_at), redirect_uri_provided_explicitly
                 FROM oauth_authorization_codes
                 WHERE code = %s AND client_id = %s AND expires_at > now()
                 """,
@@ -100,7 +115,7 @@ class KeeperOAuthProvider:
             client_id=row[1],
             code_challenge=row[2],
             redirect_uri=row[3],
-            redirect_uri_provided_explicitly=True,
+            redirect_uri_provided_explicitly=row[6],
             scopes=row[4],
             expires_at=row[5],
         )

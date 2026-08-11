@@ -1,4 +1,3 @@
-import time
 import uuid
 
 import pytest
@@ -135,6 +134,44 @@ async def test_full_code_to_token_to_refresh_flow(provider, cleanup_client):
     await provider.revoke_token(access)
     revoked = await provider.load_access_token(token.access_token)
     assert revoked is None
+
+
+@pytest.mark.anyio
+async def test_mint_authorization_code_stores_and_reloads_explicit_flag(provider, cleanup_client):
+    client_id = f"test-{uuid.uuid4().hex[:8]}"
+    cleanup_client.append(client_id)
+    client_info = _fake_client(client_id)
+    await provider.register_client(client_info)
+
+    code = await provider.mint_authorization_code(
+        client_id=client_id,
+        code_challenge="fake-challenge",
+        redirect_uri="https://claude.example.test/callback",
+        scopes=["keeper"],
+        redirect_uri_provided_explicitly=False,
+    )
+
+    loaded_code = await provider.load_authorization_code(client_info, code)
+    assert loaded_code is not None
+    assert loaded_code.redirect_uri_provided_explicitly is False
+
+
+@pytest.mark.anyio
+async def test_mint_authorization_code_defaults_explicit_flag_true(provider, cleanup_client):
+    client_id = f"test-{uuid.uuid4().hex[:8]}"
+    cleanup_client.append(client_id)
+    client_info = _fake_client(client_id)
+    await provider.register_client(client_info)
+
+    code = await provider.mint_authorization_code(
+        client_id=client_id,
+        code_challenge="fake-challenge",
+        redirect_uri="https://claude.example.test/callback",
+        scopes=["keeper"],
+    )
+
+    loaded_code = await provider.load_authorization_code(client_info, code)
+    assert loaded_code.redirect_uri_provided_explicitly is True
 
 
 @pytest.mark.anyio
